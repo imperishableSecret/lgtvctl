@@ -5,6 +5,7 @@ After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate
 [Service]
 Type=oneshot
 RemainAfterExit=false
+ExecStartPre=/usr/bin/nm-online -q --timeout=30
 ExecStart=/usr/bin/lgtv on
 
 [Install]

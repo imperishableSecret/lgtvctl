@@ -9,8 +9,14 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/lgtv"
 CONFIG_FILE="$CONFIG_DIR/config"
 INSTALL_SCRIPT="$SCRIPTS_DIR/lgtv"
 SYMLINK="/usr/bin/lgtv"
-SERVICES=(lgtv-boot.service lgtv-sleep.service lgtv-wake.service)
+if command -v nmcli &>/dev/null; then
+    SERVICES=(lgtv-boot.service lgtv-wake.service)
+else
+    SERVICES=(lgtv-boot.service lgtv-sleep.service lgtv-wake.service)
+fi
 SYSTEMD_DIR="/etc/systemd/system"
+NM_DISPATCHER_DIR="/etc/NetworkManager/dispatcher.d"
+NM_DISPATCHER_SCRIPT="$NM_DISPATCHER_DIR/99-lgtv-sleep"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 info()  { echo -e "${GREEN}[lgtv]${NC} $*"; }
@@ -247,6 +253,20 @@ for svc in "${SERVICES[@]}"; do
     sudo systemctl enable "$svc"
     info "Enabled $svc"
 done
+
+# ── NetworkManager dispatcher (primary pre-sleep off) ─────────────────────────
+# Runs lgtv off before NM disconnects on sleep/shutdown, while network is live.
+# HOME is baked in because the dispatcher runs as root.
+
+if command -v nmcli &>/dev/null; then
+    sudo mkdir -p "$NM_DISPATCHER_DIR"
+    sed "s|__HOME__|$HOME|" "$SCRIPT_DIR/lgtv-sleep-nm-dispatcher" | sudo tee "$NM_DISPATCHER_SCRIPT" > /dev/null
+    sudo chmod 755 "$NM_DISPATCHER_SCRIPT"
+    sudo chown root:root "$NM_DISPATCHER_SCRIPT"
+    info "Installed NM dispatcher script at $NM_DISPATCHER_SCRIPT"
+else
+    warn "nmcli not found — skipping NM dispatcher install (lgtv-sleep.service will act as fallback)"
+fi
 
 sudo systemctl start lgtv-boot.service && info "Started lgtv-boot.service" || warn "lgtv-boot.service start failed (TV may be off — that's ok)"
 
