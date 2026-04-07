@@ -237,7 +237,7 @@ esac
 for svc in "${SERVICES[@]}"; do
     src="$SCRIPT_DIR/$svc"
     [ -f "$src" ] || die "Service file not found: $src"
-    sudo cp "$src" "$SYSTEMD_DIR/$svc"
+    sed "/^\[Service\]/a User=$USER" "$src" | sudo tee "$SYSTEMD_DIR/$svc" > /dev/null
     info "Installed $svc"
 done
 
