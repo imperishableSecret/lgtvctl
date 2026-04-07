@@ -1,0 +1,12 @@
+[Unit]
+Description=Controls LG WebOS TV at wake-up
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=false
+ExecStart=/usr/bin/lgtv on
+
+[Install]
+Alias=lgtv_wake.service
+WantedBy=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

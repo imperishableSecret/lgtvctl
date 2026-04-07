@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# lgtvctl — A wrapper around bscpylgtv for common LG TV commands 
+# Usage: lgtv <command> [value]
+#
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │  ADDING YOUR OWN COMMANDS                                               │
+# │  Add new case entries in the "── user commands ──" section below.       │
+# │  Each entry gets $1 (command) and $2… (args). Use run_cmd() to call     │
+# │  bscpylgtvcommand with automatic retry + timeout.                       │
+# │                                                                         │
+# │  Example — set energy-saving mode:                                      │
+# │    energy-saving)                                                       │
+# │      run_cmd "$TV_IP" set_settings picture '{"energySaving": "auto"}'  │
+# │      ;;                                                                 │
+# │                                                                         │
+# │  Full bscpylgtv command reference:                                      │
+# │    https://github.com/chros73/bscpylgtv#supported-commands              │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/lgtv/config"
+
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "lgtv: config not found at $CONFIG_FILE — run install.sh first" >&2
+    exit 1
+fi
+
+# shellcheck source=/dev/null
+source "$CONFIG_FILE"
+
+: "${TV_IP:?TV_IP not set in $CONFIG_FILE}"
+: "${TV_MAC:?TV_MAC not set in $CONFIG_FILE}"
+: "${KEY_FILE:?KEY_FILE not set in $CONFIG_FILE}"
+
+CMD_BIN="bscpylgtvcommand -p $KEY_FILE"
+
+# Override retry behaviour via environment variables if needed:
+#   LGTV_RETRY_LIMIT=5 lgtv off
+#   LGTV_TIMEOUT=15    lgtv status
+RETRY_LIMIT="${LGTV_RETRY_LIMIT:-3}"
+CMD_TIMEOUT="${LGTV_TIMEOUT:-10}"
+
+run_cmd() {
+    local attempt=1
+    while [ "$attempt" -le "$RETRY_LIMIT" ]; do
+        if timeout "$CMD_TIMEOUT" $CMD_BIN "$@"; then
+            return 0
+        fi
+        local exit_code=$?
+        if [ "$attempt" -lt "$RETRY_LIMIT" ]; then
+            echo "lgtv: attempt $attempt/$RETRY_LIMIT failed (exit $exit_code), retrying in 2s..." >&2
+            sleep 2
+        fi
+        attempt=$((attempt + 1))
+    done
+    echo "lgtv: command failed after $RETRY_LIMIT attempts" >&2
+    return 1
+}
+
+case "$1" in
+
+  # ── systemd-managed commands ───────────────────────────────────────────────
+  # WARNING: the systemd services (lgtv-boot, lgtv-sleep, lgtv-wake) call
+  # 'lgtv on' and 'lgtv off' by name. Renaming or removing these cases will
+  # break those services. Modify the logic inside them carefully.
+
+  on)
+    wol "$TV_MAC"
+    ;;
+  off)
+    run_cmd "$TV_IP" power_off
+    ;;
+
+  # ── built-in commands ──────────────────────────────────────────────────────
+
+  screen-off)
+    run_cmd "$TV_IP" turn_screen_off
+    ;;
+  screen-on)
+    run_cmd "$TV_IP" turn_screen_on
+    ;;
+  backlight)
+    # OLED pixel brightness / OLED Light: 0–100
+    [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "lgtv: backlight value must be an integer 0–100" >&2; exit 1; }
+    (( $2 >= 0 && $2 <= 100 ))  || { echo "lgtv: backlight value out of range (0–100, got $2)" >&2; exit 1; }
+    run_cmd "$TV_IP" set_settings picture "{\"backlight\": $2}"
+    ;;
+  status)
+    run_cmd "$TV_IP" get_power_state
+    ;;
+  user-idle)
+    state=$(run_cmd "$TV_IP" get_power_state)
+    if [ "$state" = "{'state': 'Active', 'returnValue': True}" ]; then
+      run_cmd "$TV_IP" turn_screen_off
+    else
+      run_cmd "$TV_IP" turn_screen_on
+    fi
+    ;;
+  input)
+    run_cmd "$TV_IP" set_input "$2"
+    ;;
+
+  # ── user commands ──────────────────────────────────────────────────────────
+  # Add your own commands here. See the header at the top of this file.
+
+
+
+  # ──────────────────────────────────────────────────────────────────────────
+
+  *)
+    echo "Usage: lgtv {on|off|screen-off|screen-on|user-idle|backlight <0-100>|status|input <HDMI_1..>}"
+    ;;
+esac

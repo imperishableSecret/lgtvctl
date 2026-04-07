@@ -1,0 +1,15 @@
+[Unit]
+Description=Controls LG WebOS TV at Startup and Shutdown
+After=network-online.target
+StartLimitIntervalSec=30
+StartLimitBurst=5
+
+[Service]
+Type=simple
+RemainAfterExit=true
+ExecStart=/usr/bin/lgtv on
+ExecStop=/usr/bin/lgtv off
+
+[Install]
+Alias=lgtv_power_sync.service
+WantedBy=multi-user.target
